@@ -476,3 +476,26 @@ mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 2px; 
   .question-stats { padding:10px; }
   .question-stats .quiet {font-size:13px;}
 }
+
+/* Top 150 and spoken interview practice */
+#drillList h2 { margin: 26px 0 10px; font-size: 19px; }
+.drill-link { display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; align-items: center; color: var(--text); padding: 14px 8px; border-bottom: 1px solid var(--border); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.drill-link:hover, .drill-link:focus-visible { background: var(--accent-soft); text-decoration: none; }
+.drill-link small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 5px; }
+.drill-num { background: var(--accent-soft); color: var(--accent); border-radius: 9px; text-align: center; font-size: 14px; padding: 7px 0; }
+.drill-reset, #reveal { background: var(--panel); color: var(--accent); font-weight: 600; font-size: 15px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 7px; cursor: pointer; }
+.study-tools progress { width: 100%; height: 10px; margin-top: 9px; accent-color: var(--accent); }
+#spokenPrompt { margin: 14px 0; font-size: clamp(21px, 4vw, 27px); }
+#spokenPrompt:focus, #sample:focus, #debrief:focus { outline: none; }
+#sample, .spoken-review { background: var(--answer-bg); border-left: 3px solid var(--answer); padding: 14px; margin: 12px 0; border-radius: 4px 10px 10px 4px; }
+#sample p, .spoken-review p { margin-bottom: 0; }
+#sample details { margin-top: 12px; }
+#spoken button[hidden] { display: none; }
+#spoken [aria-pressed="false"] { background: var(--panel); color: var(--accent); border-color: var(--accent); }
+#spoken [aria-pressed="true"]::before { content: "✓ "; }
+#spoken button { min-height: 44px; white-space: normal; }
+#spoken { overflow-wrap: anywhere; }
+@media (max-width:500px) {
+  .drill-link { font-size: 16px; padding: 13px 0; gap: 8px; }
+  #spoken button { width: 100%; }
+}

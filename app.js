@@ -403,6 +403,7 @@
 
   // ---------- daily practice ----------
   const toolsNav = [
+    ["top150", "Top 150 must-prepare questions"], ["interview", "Interviewer cross-questioning"],
     ["frequency", "Interview frequency"], ["plan", "30-day plan"], ["definitions", "27 · Definitions"], ["project", "Checkout simulation"], ["readiness", "Interview readiness"]
   ];
   const oralUrl = t => "practice.html?day=" + encodeURIComponent(t.id);
@@ -502,6 +503,160 @@
     };
     for (const input of [topic,order,words]) input.oninput=draw;
     draw();
+  }
+
+  // Three spoken answers per lesson. Ratings here cover the entire conversation.
+  const drills = questionPages.filter(p => p.s.drill).sort((a,b) => a.s.drill.number - b.s.drill.number);
+  const setIndex = s => Math.floor((s.drill.number - 1) / 10);
+  const drillKey = p => key(p.t, p.s);
+  const selfCheck = store.get("topRatings", {});
+  const rating = p => selfCheck[drillKey(p)] || "New";
+  const drillUrl = p => "#/interview/" + p.s.drill.number;
+  const pending = () => drills.find(p => rating(p) === "New") || drills.find(p => rating(p) === "Review");
+  const drillStatus = () => {
+    const ready = drills.filter(p => rating(p) === "Confident").length;
+    const review = drills.filter(p => rating(p) === "Review").length;
+    return `${ready} confident · ${review} to review · ${drills.length - ready - review} new`;
+  };
+  const drillFilters = {set:"", status:"", order:"study", query:""};
+
+  function viewTop150() {
+    const next = pending();
+    const resume = drills.find(p => drillKey(p) === store.get("lastDrill",""));
+    const total = drills.filter(p => p.s.interviews).length;
+    const sets = G.drillSets || [];
+    toolsPage("top150","Top 150 must-prepare questions",`
+      <p>Work through 15 sets of 10 in study order. Each opening question leads to two interviewer follow-ups. Answer aloud, then compare all three answers.</p>
+      <section class="work-panel">
+        <div class="path-kicker">${drillStatus()}</div>
+        <progress aria-label="Questions rated confident" max="150" value="${drills.filter(p=>rating(p)==="Confident").length}"></progress>
+        <div class="path-actions">
+          ${next ? `<a class="path-start-btn" href="${drillUrl(next)}">${next===drills[0] ? "Start" : "Continue"} with #${next.s.drill.number} →</a>` : "<strong>You’ve completed all 15 sets.</strong>"}
+          ${resume && resume !== next ? `<a href="${drillUrl(resume)}">Revisit #${resume.s.drill.number}</a>` : ""}
+        </div>
+      </section>
+      <details class="work-panel"><summary>How were these chosen?</summary>
+        <p>We combined frequently asked topics with core skills and production scenarios, using one example for similar questions. Numbers show study order. Sort by interviews to prioritise frequent topics.</p>
+        <p>${total} lessons have counts. Counts refer to the original question group across all companies. The new wording and follow-ups are practice examples. <a href="#/frequency">See the records</a>.</p>
+        <p>Your Top 150 ratings stay in this browser, separate from timed practice scores.</p>
+      </details>
+      <div class="lookup">
+        <label>Study set<select id="set"><option value="">All 15 sets</option>${sets.map((label,i)=>`<option value="${i}">${i+1}. ${esc(label)}</option>`).join("")}</select></label>
+        <label>Progress<select id="status"><option value="">All questions</option><option>New</option><option>Review</option><option>Confident</option></select></label>
+        <label>Sort by<select id="order"><option value="study">Study order</option><option value="frequency">Most interviews</option></select></label>
+        <label>Search questions and follow-ups<input id="query" type="search" placeholder="Try Terraform or GPU"></label>
+      </div>
+      <div class="path-actions"><span role="status" id="matchTotal"></span><button class="drill-reset" id="clearDrills">Clear filters</button></div>
+      <div id="drillList"></div>`);
+    const fields = Object.keys(drillFilters);
+    function draw() {
+      const {set, status, order, query} = drillFilters;
+      const words = query.trim().toLowerCase().split(/\s+/);
+      const found = drills.filter(p => {
+        const {s,t} = p;
+        const text = [s.drill.question, ...s.drill.turns.flat(), t.name, s.title, sets[setIndex(s)]].join(" ").toLowerCase();
+        return (!set || setIndex(s) === Number(set)) && (!status || status === rating(p)) && words.every(w => text.includes(w));
+      });
+      if (order === "frequency") {
+        const score = p => Math.max(...records(p.s).map(r=>r.interviews || 0));
+        found.sort((a,b) => score(b)-score(a) || (b.s.asks||0)-(a.s.asks||0));
+      }
+      $("#matchTotal").textContent = found.length ? found.length+" of 150" : "No matching questions";
+      let prior = -1;
+      $("#drillList").innerHTML = found.map(p => {
+        const {s} = p, group = setIndex(s);
+        const heading = order === "study" && prior !== group;
+        prior = group;
+        return `${heading ? `<h2>Set ${group+1} · ${esc(sets[group])}</h2>` : ""}
+          <a class="drill-link" href="${drillUrl(p)}"><span class="drill-num">${s.drill.number}</span>
+          <span>${esc(s.drill.question)}<small>${rating(p)} · ${s.interviews ? esc(countLine(s)) : "Practice topic · Counts unavailable"}</small></span><span aria-hidden="true">→</span></a>`;
+      }).join("");
+    }
+    for (const field of fields) {
+      const input = $("#"+field);
+      input.value = drillFilters[field];
+      input.oninput = () => { drillFilters[field] = input.value; draw(); };
+    }
+    $("#clearDrills").onclick = () => {
+      for (const field of fields) $("#"+field).value = drillFilters[field] = field === "order" ? "study" : "";
+      draw();
+    };
+    draw();
+  }
+
+  function viewInterview(number) {
+    const p = number ? drills[Number(number)-1] :
+      drills.find(x => drillKey(x) === store.get("lastDrill","") && rating(x) === "New") || pending() || drills[0];
+    if (!p) { viewTop150(); return; }
+    const {s} = p, d = s.drill, i = d.number-1;
+    store.set("lastDrill",drillKey(p));
+    const answer = d.answer || s.body.match(/^\*\*How to answer.*\n> (.+)/m)[1].replace(/^“|”$/g,"");
+    const simple = s.body.match(/^\*\*In simple words:\*\* (.+)/m)?.[1];
+    const example = s.body.match(/^\*\*Real-world example\*\* (.+)/m)?.[1];
+    const turns = [[d.question,answer], ...d.turns];
+    renderSidebar({view:"interview"});
+    main.innerHTML = `<div class="content study-tools">
+      <div class="crumb"><a href="#/top150">← Top 150</a> · Set ${setIndex(s)+1} · ${esc(G.drillSets[setIndex(s)])}</div>
+      <h1 class="page-title">Interviewer cross-questioning</h1>
+      <p class="quiet">Question ${d.number} of 150 · Practice conversation</p>
+      <div id="spoken"></div>
+      <section class="work-panel">
+        <a href="${route(p)}">Read the full lesson and example →</a>
+        <p class="quiet">${s.asks ? "Original lesson · "+esc(countLine(s)) : "No recorded counts for this lesson"}</p>
+        ${s.companies.length ? `<div>Recorded examples · ${companyLinks(s)}</div>` : ""}
+      </section>
+      <nav class="path-actions">${i ? `<a href="${drillUrl(drills[i-1])}">← Previous question</a>` : ""}
+        <a href="#/top150">All 150 questions</a>
+        ${drills[i+1] ? `<a href="${drillUrl(drills[i+1])}">Next in study order →</a>` : ""}
+      </nav></div>`;
+    let step = 0;
+    const box = $("#spoken");
+    function show() {
+      const [question, model] = turns[step];
+      box.innerHTML = `<section class="work-panel spoken-card">
+        <div class="path-kicker">Round ${step+1} of 3 · ${["Opening question","Follow-up","Final challenge"][step]}</div>
+        <h2 id="spokenPrompt" tabindex="-1">${esc(question)}</h2>
+        <p class="quiet">Answer aloud first. Use your own experience.</p>
+        <button class="study-btn" id="reveal">Show sample answer</button>
+        <div id="sample" hidden><strong>How to answer</strong><p>${esc(model)}</p>
+        ${model.includes("[") ? "<small>Replace the brackets with real details from your work or a lab.</small>" : ""}
+        ${!step && simple && example ? `<details><summary>In simple words and a real-world example</summary>
+          <p>${esc(simple)}</p><p><strong>Example</strong> · ${esc(example.replaceAll("\x60",""))}</p></details>` : ""}</div>
+        <div class="path-actions"><button class="study-btn" id="advance">${["Ask the follow-up","Ask the final challenge","Review all three answers"][step]} →</button>
+        ${step ? '<button class="drill-reset" id="previousTurn">Previous round</button>' : ""}</div>
+        </section>`;
+      $("#reveal").onclick = () => {
+        $("#sample").hidden = false;
+        $("#reveal").hidden = true;
+        $("#sample").setAttribute("tabindex","-1");
+        $("#sample").focus();
+      };
+      $("#advance").onclick = () => { if (++step < 3) show(); else finish(); };
+      if (step) $("#previousTurn").onclick = () => { step--; show(); };
+      $("#spokenPrompt").focus({preventScroll:true});
+      window.scrollTo(0,0);
+    }
+    function finish() {
+      box.innerHTML = `<section class="work-panel"><h2 tabindex="-1" id="debrief">Compare your answers</h2>
+        ${turns.map(([q,a],j)=>`<div class="spoken-review"><strong>${j+1}. ${esc(q)}</strong><p>${esc(a)}</p></div>`).join("")}
+        <h2>Could you explain all three?</h2>
+        <p>Choose Review if you needed a hint. Choose Confident if you could explain each decision in your own words.</p>
+        <div class="path-actions">${["Review","Confident"].map(v=>`<button class="study-btn" data-rate="${v}" aria-pressed="${rating(p)===v}">${v}</button>`).join("")}
+        <button class="drill-reset" id="again">Try again</button></div>
+        <p role="status" id="rated"></p><div id="continueDrill"></div></section>`;
+      $("#again").onclick = () => { step=0; show(); };
+      $$("[data-rate]",box).forEach(button => button.onclick = () => {
+        selfCheck[drillKey(p)] = button.dataset.rate;
+        store.set("topRatings",selfCheck);
+        $$("[data-rate]",box).forEach(b=>b.setAttribute("aria-pressed",b===button));
+        $("#rated").textContent = rating(p)+" · "+drillStatus();
+        const next = drills.slice(i+1).find(x=>rating(x)==="New") || pending();
+        $("#continueDrill").innerHTML = next && next!==p ? `<a href="${drillUrl(next)}">Continue with #${next.s.drill.number} →</a>` : '<a href="#/top150">Check your progress →</a>';
+      });
+      $("#debrief").focus({preventScroll:true});
+      window.scrollTo(0,0);
+    }
+    show();
   }
 
   function viewPlan(day) {
@@ -855,6 +1010,7 @@
       ${prerequisites(t)}
       <h1 class="page-title">${esc(title)}</h1><div class="meta">`;
     if (s) h += levelBadge(s) + `<a href="#/plan/${t.step}">Day ${t.step} exercise</a>`;
+    if (s?.drill) h += `<a href="#/interview/${s.drill.number}">Top 150 · Practise #${s.drill.number} with follow-ups →</a>`;
     if (s) {
       const k = key(t, s);
       h += `<button class="learn-btn ${learned.has(k) ? "done" : ""}" id="learnBtn" title="Shortcut: L">${learned.has(k) ? "✔ Learned" : "Mark as learned"}</button>`;
@@ -979,6 +1135,11 @@
       ready = viewTopic(t, s || null, onPath);
     } else if (parts[0] === "definitions") {
       viewDefinitions(parts[1],parts[2]);
+    } else if (parts[0] === "top150" || parts[0] === "interview") {
+      if (drills.length !== 150) {
+        toolsPage("top150","Top 150","<p>Please refresh this page to load the updated question bank.</p>");
+      } else if (parts[0] === "interview") viewInterview(parts[1]);
+      else viewTop150();
     } else if (parts[0] === "frequency") {
       viewFrequency(parts[1]);
     } else if (parts[0] === "plan") {
