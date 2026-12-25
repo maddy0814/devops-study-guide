@@ -30,6 +30,8 @@
     t.sections.forEach(s => { if (!s.group) pages.push({ t, s }); });
   });
   const questionPages = pages.filter(p => p.s);
+  // A phone may still have the previous content.js cached after deployment.
+  questionPages.forEach(({s}) => { if (!s.companies) s.companies = []; });
   const pageByRoute = new Map(questionPages.map(p => [route(p),p]));
   const key = (t, s) => t.id + "::" + s.slug;
   const shortTitle = t => t.name;
@@ -401,7 +403,7 @@
 
   // ---------- daily practice ----------
   const toolsNav = [
-    ["plan", "30-day plan"], ["definitions", "27 · Definitions"], ["project", "Checkout simulation"], ["readiness", "Interview readiness"]
+    ["frequency", "Interview frequency"], ["plan", "30-day plan"], ["definitions", "27 · Definitions"], ["project", "Checkout simulation"], ["readiness", "Interview readiness"]
   ];
   const oralUrl = t => "practice.html?day=" + encodeURIComponent(t.id);
   const levelBadge = s => `<span class="badge level-${s.difficulty}">${s.difficulty}</span>`;
@@ -417,6 +419,91 @@
       ${toolsNav.filter(([id]) => id !== view).map(([id, label]) => ` · <a href="#/${id}">${label}</a>`).join("")}</div>
       <h1 class="page-title">${title}</h1>${html}</div>`;
   }
+  // A lesson can cover two question groups with independent source counts.
+  function records(s) {
+    return (s.variants || [["",s.interviews,s.asks]]).map(([label,interviews,asks]) =>
+      ({label, interviews, asks, repeats: interviews == null ? null : asks - interviews}));
+  }
+
+  function countLine(s) {
+    if (!s.asks) return "Counts unavailable";
+    return records(s).map(({label, interviews, asks, repeats}) =>
+      (label ? label + " · " : "") + (interviews == null ? "" : interviews + (interviews === 1 ? " interview · " : " interviews · ")) +
+      asks + (asks === 1 ? " ask" : " asks") + (repeats == null ? "" : " · " + repeats + (repeats === 1 ? " repeat" : " repeats"))
+    ).join(" / ");
+  }
+
+  function companyLinks(s) {
+    return s.companies.map(c => `<a href="#/frequency/${encodeURIComponent(c)}">${esc(c)}</a>`).join(", ");
+  }
+
+  function questionStats(t,s) {
+    if (!s.asks && !s.companies.length) {
+      const extra = [1,12,20,21,23,25,26,27,29,30].includes(t.step) || (t.step===24 && /^Q1[1-9]\.|^Q20\./.test(s.title));
+      return `<p class="quiet">${extra ? "Study material · No recorded frequency" : "Interview counts and company names unavailable"} · <a href="#/frequency">Browse recorded questions</a></p>`;
+    }
+    return `<section class="question-stats">
+      <a href="#/frequency"><strong>Interview frequency →</strong></a>
+      ${records(s).map(r => `${r.label ? "<h3>" + esc(r.label) + "</h3>" : ""}
+        <div class="count-grid"><div><b>${r.interviews ?? "—"}</b>Interviews</div>
+        <div><b>${r.asks ?? "—"}</b>Total asks</div><div><b>${r.repeats ?? "—"}</b>Repeats</div></div>`).join("")}
+      <span class="quiet">${s.interviews ? "Repeats are extra asks within the same interviews." : "A dash means the count was not recorded."}</span>
+      <p><strong>Companies recorded for this lesson</strong><br>${companyLinks(s) || "Names unavailable"}</p>
+      ${s.companies.length ? '<span class="quiet">Company examples may be incomplete. Counts cover the whole question group.</span>' : ""}
+    </section>`;
+  }
+
+  function viewFrequency(company) {
+    const pool = questionPages.filter(p => p.s.asks || p.s.companies.length);
+    const companies = [...new Set(pool.flatMap(p => p.s.companies))].sort();
+    const count = pool.filter(p => p.s.interviews).length;
+    const options = items => items.map(([value,label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
+    toolsPage("frequency","Interview frequency",`
+      <p>${count} lessons have full counts. You can filter by ${companies.length} companies identified in the interview notes and questions. Some company names are missing.</p>
+      <details class="work-panel"><summary>How to read the numbers</summary>
+        <p>If interviewers asked a question 52 times in 32 different interviews, 20 asks were repeats within those interviews. Similar wordings are grouped together.</p>
+        <p>The company filter shows lessons linked to that company. Counts still cover all companies. A dash means a count is unavailable. Related lessons can overlap, so adding their totals can double-count questions.</p>
+      </details>
+      <div class="lookup">
+        <label>Company<select id="byCompany"><option value="">All companies</option>${options(companies.map(c=>[c,c]))}</select></label>
+        <label>Topic<select id="byTopic"><option value="">All topics</option>${options(topics.filter(t=>pool.some(p=>p.t===t)).map(t=>[t.id,t.name]))}</select></label>
+        <label>Sort by<select id="byCount"><option value="interviews">Most interviews</option><option value="asks">Most asks</option><option value="repeats">Most repeats</option></select></label>
+        <label>Find a question<input type="search" id="byWords" placeholder="Try Kubernetes or Git"></label>
+      </div>
+      <p id="frequencyTotal" class="quiet" role="status"></p><div id="frequencyList"></div>`);
+    const org=$("#byCompany"), topic=$("#byTopic"), order=$("#byCount"), words=$("#byWords");
+    if (companies.includes(company)) org.value=company;
+    function draw() {
+      const q=words.value.trim().toLowerCase();
+      const rows=pool.filter(({t,s})=>(!org.value || s.companies.includes(org.value)) && (!topic.value || t.id===topic.value)
+        && (s.title+" "+t.name).toLowerCase().includes(q));
+      const score=p=>Math.max(...records(p.s).map(r=>r[order.value] ?? -1));
+      rows.sort((a,b)=>score(b)-score(a) || (b.s.asks||0)-(a.s.asks||0));
+      $("#frequencyTotal").textContent=rows.length ? rows.length+(rows.length===1 ? " lesson" : " lessons")+" · Counts across all companies" : "No matching lessons. Try another topic or company.";
+      const box=$("#frequencyList");
+      box.innerHTML="";
+      let start=0;
+      function more(){
+        const batch=rows.slice(start,start+30);
+        box.insertAdjacentHTML("beforeend",batch.map(({t,s})=>`<article class="term-card">
+          <small>${esc(t.name)}</small><h3><a href="${route({t,s})}">${esc(s.title)}</a></h3>
+          <strong>${esc(countLine(s))}</strong><p>${companyLinks(s)||"Company names unavailable"}</p></article>`).join(""));
+        start+=batch.length;
+        if(start<rows.length){
+          const btn=document.createElement("button"); btn.className="study-btn";btn.textContent="Show more questions";
+          btn.onclick=()=>{btn.remove();more();};box.append(btn);
+        }
+      }
+      more();
+    }
+    org.onchange=()=>{
+      history.replaceState(null,"","#/frequency"+(org.value ? "/"+encodeURIComponent(org.value) : ""));
+      draw();
+    };
+    for (const input of [topic,order,words]) input.oninput=draw;
+    draw();
+  }
+
   function viewPlan(day) {
     const completed = new Set(store.get("days", []));
     const t = topics[Number(day)-1] || topics.find(t => !completed.has(t.id)) || topics[0];
@@ -768,15 +855,11 @@
       ${prerequisites(t)}
       <h1 class="page-title">${esc(title)}</h1><div class="meta">`;
     if (s) h += levelBadge(s) + `<a href="#/plan/${t.step}">Day ${t.step} exercise</a>`;
-    if (s && s.interviews) {
-      h += `<span class="badge ${s.interviews >= 10 ? "hot" : ""}">Asked in ${s.interviews} interview${s.interviews > 1 ? "s" : ""}</span>`;
-      if (s.asks) h += `<span class="badge">${s.asks} time${s.asks > 1 ? "s" : ""} in total</span>`;
-    }
     if (s) {
       const k = key(t, s);
       h += `<button class="learn-btn ${learned.has(k) ? "done" : ""}" id="learnBtn" title="Shortcut: L">${learned.has(k) ? "✔ Learned" : "Mark as learned"}</button>`;
     }
-    h += "</div><div id='body'></div>";
+    h += "</div>" + (s ? questionStats(t,s) : "") + "<div id='body'></div>";
     h += '<div class="pager">';
     if (prev) h += `<a class="prev" href="${href(prev)}"><small>← Previous</small>${esc(describe(prev))}</a>`;
     if (next) h += `<a class="next" href="${href(next)}"><small>Next →</small>${esc(describe(next))}</a>`;
@@ -804,7 +887,7 @@
           if (x.group) { group = `<h3>${esc(x.title)}</h3>`; continue; }
           if (filter.value && x.difficulty !== filter.value) continue;
           list += group + `<p>${levelBadge(x)} <a href="${route({t,s:x})}">${esc(x.title)}</a>
-            ${x.interviews ? ` · asked in ${x.interviews} interviews` : ""}</p>`;
+            ${x.asks || x.companies.length ? `<br><small>${esc(countLine(x))} · ${companyLinks(x) || "Company names unavailable"}</small>` : ""}</p>`;
           group = "";
         }
         $("#levelList", wrap).innerHTML = list;
@@ -861,7 +944,7 @@
       const title = p.s ? p.s.title : "Overview: " + p.t.title;
       const body = p.s ? p.s.body : p.t.intro;
       const names = ((p.s || p.t).terms || []).map(k => G.lessons[k].full).join(" ");
-      const hay = (title + "\n" + body + "\n" + names).toLowerCase();
+      const hay = (title + "\n" + body + "\n" + names + "\n" + (p.s?.companies || []).join(" ")).toLowerCase();
       if (!terms.every(t => hay.includes(t))) return;
       let score = terms.reduce((a, t) => a + (title.toLowerCase().includes(t) ? 10 : 0), 0) + (p.s && p.s.interviews ? p.s.interviews / 10 : 0);
       const i = body.toLowerCase().indexOf(terms[0]);
@@ -874,7 +957,7 @@
     const mark = s => s.split(match).map((part, i) => i % 2 ? "<mark>" + esc(part) + "</mark>" : esc(part)).join("");
     let h = `<div class="content"><div class="hero"><h1>Search: “${esc(q)}”</h1><p>${hits.length} result${hits.length === 1 ? "" : "s"}</p><a href="#/definitions/all/${encodeURIComponent(q)}">Search Section 27 for “${esc(q)}” →</a></div><ul class="results">`;
     hits.slice(0, 150).forEach(x => {
-      h += `<li><a href="${route(x.p)}">${mark(x.title)}</a><small>${esc(shortTitle(x.p.t))}${x.p.s ? " · " + x.p.s.difficulty : ""}${x.p.s && x.p.s.interviews ? " · asked in " + x.p.s.interviews + " interviews" : ""}</small>${x.snip ? `<p>…${mark(x.snip)}…</p>` : ""}</li>`;
+      h += `<li><a href="${route(x.p)}">${mark(x.title)}</a><small>${esc(shortTitle(x.p.t))}${x.p.s ? " · " + x.p.s.difficulty : ""}${x.p.s && (x.p.s.asks || x.p.s.companies.length) ? " · " + esc(countLine(x.p.s)) + " · " + (companyLinks(x.p.s) || "Company names unavailable") : ""}</small>${x.snip ? `<p>…${mark(x.snip)}…</p>` : ""}</li>`;
     });
     h += "</ul></div>";
     main.innerHTML = h;
@@ -896,6 +979,8 @@
       ready = viewTopic(t, s || null, onPath);
     } else if (parts[0] === "definitions") {
       viewDefinitions(parts[1],parts[2]);
+    } else if (parts[0] === "frequency") {
+      viewFrequency(parts[1]);
     } else if (parts[0] === "plan") {
       viewPlan(parts[1]);
     } else if (parts[0] === "readiness") {

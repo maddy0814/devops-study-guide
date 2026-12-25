@@ -458,3 +458,21 @@ mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 2px; 
   .lesson-links a { padding:6px 0; }
   .quick-terms { gap:6px; }
 }
+
+/* Recorded interview evidence */
+.study-shortcuts a:first-child { grid-column:1/-1; background:var(--accent-soft); }
+.question-stats { padding:14px 16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:16px; }
+.question-stats p { margin:8px 0 0; }
+.question-stats h3,#frequencyList h3 { font-size:17px; margin:6px 0; line-height:1.4; }
+.count-grid { display:grid; grid-template-columns:repeat(3,1fr); margin:8px 0 2px; gap:4px; }
+.count-grid div { background:var(--accent-soft); border-radius:6px; font-size:13px; padding:8px 2px; text-align:center; }
+.count-grid b { display:block; font-size:22px; line-height:1.15; }
+#frequencyList .term-card { margin:12px 0; }
+#frequencyList .term-card a { display:inline; padding:0; font-size:inherit; }
+#frequencyList .term-card small { color:var(--muted); }
+#frequencyList .term-card p { font-size:15px; margin:4px 0 0; }
+#frequencyList strong { font-size:15px; }
+@media(max-width:500px) {
+  .question-stats { padding:10px; }
+  .question-stats .quiet {font-size:13px;}
+}
