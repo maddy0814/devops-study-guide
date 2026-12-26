@@ -32,7 +32,6 @@
   const questionPages = pages.filter(p => p.s);
   // A phone may still have the previous content.js cached after deployment.
   questionPages.forEach(({s}) => { if (!s.companies) s.companies = []; });
-  const pageByRoute = new Map(questionPages.map(p => [route(p),p]));
   const key = (t, s) => t.id + "::" + s.slug;
   const shortTitle = t => t.name;
   const guided = topics.flatMap(t => t.guide.map(({ slug, label }) => ({
@@ -85,9 +84,10 @@
     });
 
     // diagrams
-    $$("pre > code.language-mermaid", wrap).forEach(code => {
+    $$("pre > code.language-mermaid", wrap).forEach((code,i) => {
       const div = document.createElement("div");
       div.className = "diagram";
+      div.picture = ctx?.pictures?.[i];
       div.dataset.src = code.textContent;
       div.dataset.title = ctx && ctx.title ? ctx.title : "";
       code.parentElement.replaceWith(div);
@@ -200,23 +200,47 @@
   }
 
   // Use a compact, page-specific reader. Keep examples, commands and diagrams intact.
+  const references = {
+    DaemonSet: "https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/",
+    StatefulSet: "https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/",
+    "node affinity": "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/",
+    "managed identity": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+    "service principal": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+    AcrPull: "https://learn.microsoft.com/en-us/azure/aks/cluster-container-registry-integration",
+    PE: "https://learn.microsoft.com/en-us/azure/private-link/disable-private-endpoint-network-policy"
+  };
   function lessonText(key) {
     const item = G.lessons[key];
     return `<b>${esc(key)}</b>${item.full ? " · " + esc(item.full) : ""}
-      <p>${esc(item.what)}</p><strong>Why it matters</strong> ${esc(item.why)}`;
+      <p>${esc(item.what)}</p><strong>Why it matters</strong> ${esc(item.why)}
+      ${item.example ? `<p><strong>In practice</strong> ${esc(item.example)}</p>` : ""}
+      ${references[key] ? `<a href="${references[key]}" target="_blank" rel="noopener noreferrer">Official documentation ↗</a>` : ""}`;
   }
 
+  function wordGuide(s, text) {
+    const hits = s.terms.filter(k=> G.lessons[k].aliases.some(a =>
+      new RegExp("(?<!\\w)" + a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", /^[A-Z0-9]+$/.test(a) ? "" : "i").test(text)));
+    if (!hits.length) return "";
+    return `<details class="quick-terms"><summary>Terms in this answer (${hits.length})</summary>
+      ${hits.map(k=>`<article>${lessonText(k)}</article>`).join("")}</details>`;
+  }
   function addLessons(wrap, keys) {
     if (!keys || !keys.length) return;
     const panel = document.createElement("section");
     panel.className = "lessons";
     const sorted = [...keys].sort((a, b) => a.localeCompare(b));
-    panel.innerHTML = `<label>Terms on this page (${keys.length})
+    const abbreviations = sorted.filter(k => G.lessons[k].full && G.lessons[k].full !== k);
+    panel.innerHTML = (abbreviations.length ? `<details class="expansions"><summary>Abbreviations and full forms (${abbreviations.length})</summary>
+      ${abbreviations.map(k=>`<button type="button" data-key="${esc(k)}"><b>${esc(k)}</b> · ${esc(G.lessons[k].full)}</button>`).join("")}</details>` : "") + `<label>Terms on this page (${keys.length})
       <select>${sorted.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join("")}</select></label>
       <div aria-live="polite"></div>`;
     const select = $("select", panel);
     select.value = keys[0];
     select.onchange = () => { $("div", panel).innerHTML = lessonText(select.value); };
+    $$("[data-key]",panel).forEach(b=>b.onclick=()=>{
+      select.value=b.dataset.key; select.onchange(); $(".expansions",panel).open=false;
+      select.focus();
+    });
     select.onchange();
 
     // Underline just the first occurrence. A native dialog returns focus to the
@@ -260,12 +284,19 @@
         };
         fragment.append(value.slice(start, m.index), button);
         start = m.index + m[0].length;
+        // Keep punctuation beside the inline definition button on narrow screens.
+        if (/^[.,?!:]/.test(value.slice(start))) {
+          const inline = document.createElement("span");
+          inline.className = "term-pair";
+          inline.append(button, value[start++]);
+          fragment.append(inline);
+        }
       }
       if (start) { fragment.append(value.slice(start)); node.replaceWith(fragment); }
     }
     const lead = $(".c-simple", wrap);
     const answer = $(".c-answer", wrap);
-    if (answer && lead && lead.nextElementSibling === answer) answer.after(panel);
+    if (answer && lead) answer.after(panel);
     else if (lead && lead === wrap.firstElementChild) lead.after(panel);
     else wrap.prepend(panel);
     wrap.append(dialog);
@@ -277,31 +308,64 @@
       startOnLoad: false,
       theme: theme === "dark" ? "dark" : "default",
       securityLevel: "strict",
-      flowchart: { htmlLabels: true, curve: "basis", useMaxWidth: true },
+      flowchart: { htmlLabels: true, curve: "linear", useMaxWidth: true, nodeSpacing: 45, rankSpacing: 55 },
       sequence: { useMaxWidth: true },
       fontFamily: "-apple-system, Segoe UI, Roboto, Arial, sans-serif",
     });
   }
+  // The inline picture is a readable, labelled sequence at any screen width.
+  // Keep the detailed topology optional and render it only when requested.
+  const drawings = [
+    [/identity|auth|trust|policy|protect|permission|certif|sign|security|TLS|approv|check access/i,"M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6Z M8 12l3 3 5-6"],
+    [/database|data|state|stor|volume|registry|index|package|etcd|record|artifact/i,"M3 6a9 4 0 1 0 18 0a9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0"],
+    [/client|customer|person|employee|user|browser|you|caller/i,"M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0 M4 21v-2a8 6 0 0 1 16 0v2Z"],
+    [/test|verify|observ|monitor|feedback|metric|log|result|check|alert|budget|probe|detect|traces|evaluat/i,"M2 13h5l3-9 4 16 3-10 2 3h3"],
+    [/node|worker|agent|runtime|pod|compute|host|app|server|backend|cluster/i,"M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2m-2 11h2"],
+    [/git|source|build|template|config|manifest|code|develop|input|repo|yaml/i,"m7 6-5 6 5 6 M17 6l5 6-5 6 M14 3l-4 18"],
+    [/ready|decision|finish|recover|reply|response|completion|outcome/i,"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7"],
+    [/.*/,"M9 2h6v6H9z M2 16h6v6H2z M16 16h6v6h-6z M12 8v4H5v4m7-4h7v4"]
+  ];
+  function illustrate(d, picture) {
+    if (!picture) return;
+    const [title, steps] = picture;
+    const choices = /^(Two |Three |Which|Choose|Ways|Compare|When Terraform|Who |Inside a cluster|Separate )/.test(title);
+    const frame = document.createElement("section");
+    frame.className = "walk" + (choices ? " compare-paths" : "");
+    frame.innerHTML = `<h3>${esc(title)}</h3><ol>${steps.map(([name,help],j)=>{
+      const icon = drawings.find(([test])=>test.test(name))[1];
+      return `<li><span class="walk-symbol"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="${icon}"/></svg></span>
+        <div><strong>${choices ? "" : (j+1)+". "}${esc(name)}</strong><div>${esc(help)}</div></div></li>`;
+    }).join("")}</ol><details class="original-map"><summary>View detailed diagram</summary></details>`;
+    d.before(frame);
+    const details = $("details", frame);
+    details.append(d);
+    if (d.description) details.append(d.description);
+    details.ontoggle = () => { if (details.open) drawMap(d); };
+  }
+
   let diagramSeq = 0;
+  async function drawMap(d) {
+    if (d.dataset.done) return;
+    d.dataset.done = "1";
+    try {
+      const {svg} = await mermaid.render("mmd" + (++diagramSeq), d.dataset.src);
+      d.innerHTML = svg + '<span class="hint">Tap to enlarge</span>';
+      d.tabIndex = 0;
+      d.setAttribute("role", "button");
+      d.setAttribute("aria-label","Enlarge diagram for "+d.dataset.title);
+      d.onclick = () => openModal(d);
+      d.onkeydown = e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openModal(d); }
+      };
+    } catch (e) {
+      d.classList.add("err");
+      d.textContent = "Diagram failed to draw: " + e.message;
+    }
+  }
   async function renderDiagrams(root) {
-    for (const d of $$(".diagram", root)) {
-      if (!d.isConnected) return;
-      if (d.dataset.done) continue;
-      d.dataset.done = "1";
-      try {
-        const { svg } = await mermaid.render("mmd" + (++diagramSeq), d.dataset.src);
-        d.innerHTML = svg + '<span class="hint">Tap to enlarge</span>';
-        d.tabIndex = 0;
-        d.setAttribute("role", "button");
-        d.setAttribute("aria-label", "Enlarge diagram for " + d.dataset.title);
-        d.addEventListener("click", () => openModal(d));
-        d.onkeydown = e => {
-          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openModal(d); }
-        };
-      } catch (e) {
-        d.classList.add("err");
-        d.textContent = "Diagram failed to draw: " + (e && e.message ? e.message : e);
-      }
+    for (const d of $$(".diagram",root)) {
+      if (d.picture) illustrate(d, d.picture);
+      else await drawMap(d);
     }
   }
 
@@ -590,7 +654,8 @@
     if (!p) { viewTop150(); return; }
     const {s} = p, d = s.drill, i = d.number-1;
     store.set("lastDrill",drillKey(p));
-    const answer = d.answer || s.body.match(/^\*\*How to answer.*\n> (.+)/m)[1].replace(/^“|”$/g,"");
+    const mainAnswer = s.body.split("\n\n")[2].split("\n").slice(1).map(line=>line.replace(/^> ?/,"")).join("\n");
+    const answer = d.answer ? [d.answer, ...mainAnswer.split("\n\n").slice(1)].join("\n\n") : mainAnswer;
     const simple = s.body.match(/^\*\*In simple words:\*\* (.+)/m)?.[1];
     const example = s.body.match(/^\*\*Real-world example\*\* (.+)/m)?.[1];
     const turns = [[d.question,answer], ...d.turns];
@@ -619,6 +684,7 @@
         <p class="quiet">Answer aloud first. Use your own experience.</p>
         <button class="study-btn" id="reveal">Show sample answer</button>
         <div id="sample" hidden><strong>How to answer</strong><p>${esc(model)}</p>
+        ${wordGuide(s,question+" "+model)}
         ${model.includes("[") ? "<small>Replace the brackets with real details from your work or a lab.</small>" : ""}
         ${!step && simple && example ? `<details><summary>In simple words and a real-world example</summary>
           <p>${esc(simple)}</p><p><strong>Example</strong> · ${esc(example.replaceAll("\x60",""))}</p></details>` : ""}</div>
@@ -865,65 +931,38 @@
       <a href="#/definitions/${t.step}">§27 · Definitions for this topic →</a></div>`;
   }
 
-  function interviewChain(wrap,t,s) {
-    const links = [...new Set($$('a[href^="#/t/"]',wrap).map(a => a.getAttribute("href")))];
-    const here = {t,s};
-    const next = links.map(h => pageByRoute.get(h)).filter(p => p && p.s !== s);
-    const chain = [here, ...next];
-    for (const p of [...dailyItems(t), ...questionPages.filter(p => p.t === t)]) {
-      if (chain.length >= 4) break;
-      if (!chain.some(x=>x.s===p.s)) chain.push(p);
-    }
-    // Walk the cluster architecture question all the way to the first failing request.
-    const cluster = t.num === "03" && s.slug.startsWith("q4-");
-    if (cluster) {
-      chain.length = 1;
-      for (const num of [5, 9, 12, 14, 3, 11]) {
-        chain.push(questionPages.find(p=>p.t === t && p.s.slug.startsWith("q" + num + "-")));
-      }
-      chain.push(questionPages.find(p=>p.t.id==="Troubleshooting-Questions" && p.s.slug.startsWith("pods-running")));
-    }
-    const response = p => {
-      const m = /\*\*How to answer:\*\*[^\n]*\n((?:>.*(?:\n|$))+)/.exec(p.s.body);
-      return m[1].replace(/^>\s?/gm,"").trim();
-    };
-    const section = document.createElement("section");
-    section.className = "recap";
-    section.innerHTML = `<h2>Interview chain</h2><p>Answer aloud before opening each model answer. Follow the links for the full explanation.</p>
-      ${chain.slice(0,cluster ? 8 : 4).map((p,i) => `<details><summary>${i+1}. ${esc(p.s.title.replace(/^(?:Q|A)?\d+\.\s*/, ""))}</summary>
-        ${marked.parse(response(p))}${i ? `<a href="${route(p)}">Open the lesson →</a>` : ""}</details>`).join("")}
-      <details><summary>Compare and troubleshoot · ${esc(t.name)}</summary>${comparison(t)}</details>
-      <details class="memory"><summary>Remember this</summary><p>${esc((s.coach||s.review).better)}</p>
-        <p><strong>Everyday picture for ${esc(t.name)}</strong> ${esc(t.analogy)}</p></details>`;
-    wrap.append(section);
-  }
-
   function coachPage(wrap, t, s) {
     const simple = $(".c-simple", wrap), answer = $(".c-answer", wrap);
     const c = s.coach, drill = c || s.review;
     const why = $(".c-why", wrap);
-    if (!c && why) simple.before(why);
-    else simple.insertAdjacentHTML("beforebegin", `<div class="callout c-why"><p><strong>Why it matters</strong> ${esc(c?.why || drill.better)}</p></div>`);
-    $("strong", simple).textContent = "What it means in simple words";
-    if (c) simple.insertAdjacentHTML("beforeend", `<p><strong>How to apply it</strong> ${esc(c.how)}</p>`);
-    else $("p:nth-of-type(2) strong", simple).textContent = "How to apply it · Real-world example";
-    const follow = $(".practice",wrap);
-    const prompt = c?.prompt || (follow ? $("summary",follow).textContent.trim() : "A teammate says “" + drill.weak + "”. How would you respond?");
-    const model = !c && follow ? $("blockquote",follow).outerHTML : "";
-    answer.insertAdjacentHTML("afterend", `<details class="coach-card${model ? " practice" : ""}" data-guided>
-      <summary>What if? · ${esc(prompt)}</summary>
-      ${model ? '<strong>Follow-up answer</strong>' + model : ""}
-      <p><strong>Common mistake</strong> “${esc(drill.weak)}”</p>
-      <p><strong>Stronger answer</strong> ${esc(drill.better)}</p>
-      <a href="${c ? oralUrl(t) : "practice.html?lesson=" + encodeURIComponent(t.id+"/"+s.slug)}">Practise without notes →</a>
-    </details>`);
-    if (model) {
-      follow.remove();
-      const interpretation = $$(":scope > p", wrap).find(p => p.textContent.startsWith("How to interpret it"));
-      if (interpretation) interpretation.insertAdjacentHTML("afterend",
-        `<div class="choice-tree"><strong>If the result is different</strong> ${esc(prompt)}${model}</div>`);
+    if (why) simple.after(why);
+    else if (c) simple.insertAdjacentHTML("beforeend", `<p><strong>Why it matters</strong> ${esc(c.why)}</p>`);
+    $("strong", simple).textContent = "In simple words";
+    $("strong", answer).textContent = "How to answer";
+    const further = $$("blockquote > p",answer);
+    if (further.length > 1) further.at(-1).insertAdjacentHTML("afterbegin","<strong>Explain it further</strong><br>");
+    const follow = $$(".practice",wrap);
+    const section = document.createElement("section");
+    section.className = "recap";
+    section.innerHTML = `<h2>Follow-up questions</h2>`;
+    if (c) section.insertAdjacentHTML("beforeend",`<details class="coach-card" data-guided>
+      <summary>${esc(c.prompt)}</summary>
+      <p>${esc(c.better)}</p><p><strong>How to apply it</strong> ${esc(c.how)}</p>
+      <a href="${oralUrl(t)}">Practise without notes →</a></details>`);
+    for (const item of follow) section.append(item);
+    section.insertAdjacentHTML("beforeend",`<details class="memory"><summary>Common mistake and correction</summary>
+      <p>“${esc(drill.weak)}”</p><p>${esc(drill.better)}</p>
+      ${c ? "" : `<a href="practice.html?lesson=${encodeURIComponent(t.id+"/"+s.slug)}">Practise this correction →</a>`}</details>`);
+    // Link once to the related topics instead of recycling their answers here.
+    if (s.drill) section.insertAdjacentHTML("beforeend",`<p><a href="#/interview/${s.drill.number}">Try both interview challenges →</a></p>`);
+    answer.after(section);
+    // Keep directions such as “look at the left branch” with the large map.
+    for (const diagram of $$(".diagram",wrap)) {
+      const paragraph = diagram.nextElementSibling;
+      if (paragraph?.matches("p") && /^(How to read|Read the diagram)/i.test(paragraph.textContent)) {
+        diagram.description = paragraph;
+      }
     }
-    interviewChain(wrap,t,s);
   }
 
   // ---------- views ----------
@@ -971,7 +1010,7 @@
       h += "</ol></section>";
     }
     main.innerHTML = h + "</div>";
-    $(".content", main).appendChild(renderMarkdown(G.home, { title: "How the topics connect" }));
+    $(".content", main).appendChild(renderMarkdown(G.home, { title: "How the topics connect", pictures:G.pictures }));
     renderSidebar({ view: "home" });
     return renderDiagrams(main);
   }
@@ -1028,7 +1067,7 @@
       // overview: intro + list of questions in this topic
       md = (md ? md + "\n\n" : "") + "## Questions in this topic";
     }
-    const wrap = renderMarkdown(md, { topic: t, title });
+    const wrap = renderMarkdown(md, { topic: t, title, pictures:(s || t).pictures });
     if (s) coachPage(wrap, t, s);
     addLessons(wrap, (s || t).terms);
     if (!s) {
@@ -1088,7 +1127,11 @@
     });
     h += "</div></div>";
     main.innerHTML = h;
-    $$(".diagram", main).forEach((d, i) => { d.dataset.src = items[i].src; });
+    $$(".diagram", main).forEach((d, i) => {
+      const {p,number,src}=items[i];
+      d.dataset.src = src;
+      d.picture = (p?.s || p?.t || G).pictures?.[number-1];
+    });
     renderSidebar({ view: "gallery" });
     renderDiagrams(main);
   }
@@ -1162,7 +1205,8 @@
     }
     const diagram = /\?diagram=(\d+)$/.exec(h);
     if (ready && diagram) ready.then(() => {
-      if (decodeURIComponent(location.hash) === h) $$(".diagram", main)[Number(diagram[1]) - 1]?.scrollIntoView();
+      const target = $$(".diagram", main)[Number(diagram[1]) - 1];
+      if (target && decodeURIComponent(location.hash) === h) (target.closest(".walk") || target).scrollIntoView();
     });
     window.scrollTo(0, 0);
     const stage = parts[0] === "home" && document.getElementById(parts[1]);
@@ -1190,7 +1234,7 @@
   $("#themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; store.set("theme", theme); applyTheme(); router(); };
 
   function applyQuiz() {
-    $$(".practice, .coach-card[data-guided]", main).forEach(card => { card.open = !quiz; });
+    $$(".practice, .coach-card[data-guided]", main).forEach(card => { card.open = false; });
     $("#quizBtn").setAttribute("aria-pressed", quiz ? "true" : "false");
     const c = $(".content", main);
     if (c) c.classList.toggle("quiz", quiz);

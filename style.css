@@ -66,6 +66,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   text-decoration: underline dotted var(--accent); text-underline-offset: 3px;
 }
 .term:hover, .term:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.term-pair { white-space:nowrap; }
+.term-pair .term { white-space:normal; max-width:calc(100% - 8px); }
 .term-dialog { width: min(440px, 92vw); padding: 22px; }
 .term-dialog form { float: right; margin: 0 0 8px 12px; }
 .term-dialog::backdrop { background: #10182880; }
@@ -498,4 +500,34 @@ mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 2px; 
 @media (max-width:500px) {
   .drill-link { font-size: 16px; padding: 13px 0; gap: 8px; }
   #spoken button { width: 100%; }
+}
+
+/* Vertical diagrams keep every label readable without pinching or panning. */
+.walk { scroll-margin-top: 86px; margin: 18px 0; padding: 18px; border:1px solid var(--border); border-radius:14px; background:var(--panel); overflow-wrap:anywhere; min-width:0; }
+.walk h3,.md .walk h3 { line-height:1.35; font-size:19px; margin:0 0 16px; }
+.walk ol,.md .walk ol { padding:0; margin:0; list-style:none; }
+.walk li,.md .walk li { position:relative; display:grid; grid-template-columns:38px minmax(0,1fr); align-items:start; gap:12px; font-size:15px; line-height:1.55; margin:0; padding-bottom:22px; }
+.walk li strong { display:block; font-size:16px; margin-bottom:3px; }
+.walk-symbol { display:grid; place-items:center; width:38px; height:38px; border-radius:11px; background:var(--accent-soft); color:var(--accent); }
+.walk-symbol svg { width:23px; height:23px; }
+.walk:not(.compare-paths) li:last-child .walk-symbol { background:var(--answer-bg); color:var(--answer); }
+.walk:not(.compare-paths) li:not(:last-child)::before { content:""; position:absolute; left:18px; top:43px; bottom:9px; width:2px; background:var(--accent); opacity:.65; }
+.walk:not(.compare-paths) li:not(:last-child)::after { content:""; position:absolute; left:15px; bottom:9px; width:6px; height:6px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
+.original-map { border-top:1px solid var(--border); min-width:0; }
+.original-map summary, .expansions summary, .quick-terms summary { padding:12px 0; cursor:pointer; color:var(--accent); font-weight:600; }
+.expansions { border-bottom:1px solid var(--border); margin-bottom:12px; }
+.expansions button { display:block; text-align:left; font-size:15px; background:none; border:0; color:var(--text); padding:9px 0; overflow-wrap:anywhere; }
+.expansions button b { color:var(--accent); }
+.quick-terms article { padding:12px 0; border-bottom:1px solid var(--border); }
+#sample > p,.spoken-review p { white-space:pre-line; }
+.c-answer blockquote p + p { border-top:1px solid var(--border); padding-top:12px; margin-top:12px; }
+.gallery { align-items:start; }
+.gallery figure { min-width:0; }
+.gallery .walk { margin:4px 0 8px; }
+.recap .practice > blockquote { margin:8px 0; }
+.recap .coach-card { background:none; padding:6px 0; margin:0; border-width:1px 0 0; border-radius:0; }
+@media(max-width:520px) {
+ .walk { padding:14px; }
+ .walk li,.md .walk li { gap:10px; }
+ .gallery { grid-template-columns:minmax(0,1fr); }
 }

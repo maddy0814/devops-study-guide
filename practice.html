@@ -104,7 +104,7 @@ code{font-family:Consolas,Menlo,monospace;font-size:.92em}
         const c = s.coach;
         const label = t.guide.find(g => g.slug === s.slug).label;
         add({ ...base, id: id + "#oral", kind: "oral", q: label + " · " + c.prompt,
-          a: "**Common mistake** “" + c.weak + "”\n\n**Stronger answer** " + c.better + "\n\n**Why it matters** " + c.why });
+          a: "**How to answer** " + c.better + "\n\n**How to apply it** " + c.how + "\n\n**Why it matters** " + c.why + "\n\n**Common mistake** “" + c.weak + "”" });
       }
       if (kind === "code" && /^[LB]\d+\./.test(s.title)) {
         coding.push(add(Object.assign({ id, kind: "code", q: s.title, a: s.body }, base)));
@@ -284,6 +284,16 @@ code{font-family:Consolas,Menlo,monospace;font-size:.92em}
       document.getElementById("act").remove();
       const box = document.getElementById("ans"); box.className = "ans";
       box.append(md(answerText, x.topic));
+      if (x.page.terms?.length) {
+        const terms = document.createElement("details");
+        terms.innerHTML = "<summary>Abbreviations and definitions for this lesson</summary>" +
+          x.page.terms.map(key => {
+            const item = window.GUIDE.lessons[key];
+            return `<p><b>${esc(key)}</b>${item.full ? " · " + esc(item.full) : ""}<br>${esc(item.what)}</p>
+              <p>${esc(item.why)} ${esc(item.example || "")}</p>`;
+          }).join("");
+        box.append(terms);
+      }
       const example = /^\*\*Real-world example\*\* (.+)$/m.exec(x.page.body);
       if (example) {
         const details = document.createElement("details");
@@ -331,7 +341,7 @@ code{font-family:Consolas,Menlo,monospace;font-size:.92em}
   const day = topics.find(t => t.id === request.get("day"));
   const retry = items.filter(x => x.topic.id === request.get("retry") && scores[x.id]?.s < 2)
     .sort((a,b) => scores[a.id].s - scores[b.id].s);
-  const selected = byId[request.get("lesson") + "#correction"];
+  const selected = byId[request.get("lesson") + "#correction"] || byId[request.get("lesson") + "#oral"];
   if (selected) {
     ask({ list: [selected], title: selected.topic.name, i: 0, got: [], mode: "lesson" });
   } else if (day) {
