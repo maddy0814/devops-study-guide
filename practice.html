@@ -290,7 +290,9 @@ code{font-family:Consolas,Menlo,monospace;font-size:.92em}
           x.page.terms.map(key => {
             const item = window.GUIDE.lessons[key];
             return `<p><b>${esc(key)}</b>${item.full ? " · " + esc(item.full) : ""}<br>${esc(item.what)}</p>
-              <p>${esc(item.why)} ${esc(item.example || "")}</p>`;
+              <p><b>How it works</b> ${esc(item.how)}</p>
+              <p><b>Why it matters</b> ${esc(item.why)}</p>
+              <p><b>In practice</b> ${esc(item.example)}</p>`;
           }).join("");
         box.append(terms);
       }
